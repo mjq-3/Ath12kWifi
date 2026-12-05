@@ -25,7 +25,20 @@ def resolve(name, source, check_only):
                         "--filter=blob:none", "--sparse", source["url"], str(directory)], check=True)
     revision = git(directory, "rev-parse", "HEAD")
     if revision != source["commit"]:
-        raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; preserve the existing checkout and select the locked source")
+        #
+        # A moving branch (releng/15.1 and friends) no longer has the locked commit at its
+        # head, and a shallow clone of the branch tip cannot contain it either. Fetch the
+        # locked commit by name and check it out, which is what this lock is for: the
+        # imported source identity must be the recorded one, not whatever the branch says
+        # today. --depth 1 on the commit itself keeps the checkout small.
+        #
+        if check_only:
+            raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; run tools/fetch-sources.sh")
+        git(directory, "fetch", "--depth", "1", "origin", source["commit"])
+        git(directory, "-c", "advice.detachedHead=false", "checkout", "FETCH_HEAD")
+        revision = git(directory, "rev-parse", "HEAD")
+        if revision != source["commit"]:
+            raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; the locked commit is not fetchable from {source['url']}")
     paths = [path.strip("/") for path in source["paths"]]
     # Some hosts have case-folding changes in unrelated kernel headers; only
     # imported source directories participate in this component's identity.
